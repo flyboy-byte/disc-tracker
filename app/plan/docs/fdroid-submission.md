@@ -390,6 +390,108 @@ blocks before the prebuild line, citing `e3d332b139`, one change per push.
 Also checked: no rebase needed. Branch is 1069 behind upstream master but GitLab reports no conflicts and
 the MR only adds a new file. Leave it unless a maintainer asks.
 
+## OPEN: official build runs out of memory at R8 (2026-12-12) — recipe fix for Logan
+
+**Status:** not fixed. Why the listing isn't live yet. The fix is a recipe-only change to
+fdroiddata `metadata/com.disctracker.app.yml` (both builds), no app commit and no new release.
+
+### What happened
+
+F-Droid's build of 0.28.1 / versionCode 292 on 2026-12-12 failed in R8. Full log:
+[`fdroid-logs/build-292-2026-12-12.log.txt`](fdroid-logs/build-292-2026-12-12.log.txt) (Logan's
+download, unedited). The parts that matter:
+
+```text
+# line 3597 — Gradle reports the memory it actually got
+The Daemon will expire after the build after running out of JVM Metaspace.
+These settings can be adjusted by setting 'org.gradle.jvmargs' in 'gradle.properties'.
+The currently configured max heap space is '2 GiB' and the configured max metaspace is '512 MiB'.
+
+# line 4136
+> Task :app:minifyReleaseWithR8
+ERROR: R8: java.lang.OutOfMemoryError: Metaspace
+> Task :app:minifyReleaseWithR8 FAILED
+```
+
+Only the 292 log was downloaded. 291 runs the identical prebuild, so expect the same failure.
+
+### Why: the memory setting is applied before `expo prebuild --clean`, which throws it away
+
+Recipe history (fdroiddata, checked 2026-12-14):
+
+| Commit | Who | Change |
+| --- | --- | --- |
+| `17f713b5` 2026-11-25 | Logan | New app. Sets `jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=512m` **after** prebuild. 512m metaspace is no more than Expo's default. |
+| `8b9c15c0` 2026-12-07 | Licaon_Kter, "bump heap memory" | Adds `sed ... Xmx4g -XX:MaxMetaspaceSize=1g → Xmx8g -XX:MaxMetaspaceSize=2g` to `../gradle.properties` as the **first** prebuild line (build 291 only). |
+| `938442c4` 2026-12-09 | Licaon_Kter, "fix heap" | Same first line added to 292; the post-prebuild jvmargs sed removed from both. |
+
+The first line edits our committed `app/android/gradle.properties` (`-Xmx4g -XX:MaxMetaspaceSize=1g`).
+A few lines later the recipe runs `npx expo prebuild -p android --clean`, which deletes `app/android/`
+and regenerates it from Expo's template (the log shows it: "Clearing android … Created native
+directory"). Expo 57's template (`expo-template-bare-minimum@57.0.36`, `android/gradle.properties`)
+has `org.gradle.jvmargs=-Xmx2048m -XX:MaxMetaspaceSize=512m` — exactly the 2 GiB / 512 MiB Gradle
+reports. Nothing after prebuild sets it again, so the 8g/2g bump never reaches the build and R8
+runs out of metaspace.
+
+Same lesson as "Config-plugin durability" in `fdroid-reference.md` and the R8 flags in
+`withR8Release.js`: anything in `android/` before `prebuild --clean` is gone.
+
+### The fix (paste-ready)
+
+In **both** builds (291 and 292):
+
+1. Delete the first two prebuild lines:
+
+```yaml
+      - sed -i -e 's/Xmx4g -XX:MaxMetaspaceSize=1g/Xmx8g -XX:MaxMetaspaceSize=2g/'
+        ../gradle.properties
+```
+
+2. Add this right after `- npx expo prebuild -p android --clean`:
+
+```yaml
+      - sed -i 's/^org.gradle.jvmargs=.*/org.gradle.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=2g
+        -Dfile.encoding=UTF-8/' android/gradle.properties
+```
+
+The resulting block, from prebuild on:
+
+```yaml
+      - npx expo prebuild -p android --clean
+      - sed -i 's/^org.gradle.jvmargs=.*/org.gradle.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=2g
+        -Dfile.encoding=UTF-8/' android/gradle.properties
+      - sed -i 
+        's/android.enablePngCrunchInReleaseBuilds=true/android.enablePngCrunchInReleaseBuilds=false/'
+        android/gradle.properties
+      - echo -e '\norg.gradle.caching=true' >> android/gradle.properties
+```
+
+Notes:
+- The working directory there is `app/` (after `cd ../..`), so the path is `android/gradle.properties`,
+  same as the other post-prebuild seds.
+- 8g / 2g are the values Licaon_Kter chose in `8b9c15c0`, so they're fine on F-Droid's server (many
+  recipes use `-Xmx9g`). The metaspace raise is the part that fixes this error.
+- Precedent: KnightLoader and ArrowLoop (both Expo) set jvmargs with the same `s/^org.gradle.jvmargs=.*/`
+  sed on the line right after `expo prebuild`, with `-Xmx3072m -XX:MaxMetaspaceSize=1024m`.
+- YAML line wrapping: the CI `rewritemeta` job may want the long line wrapped differently. Copy the
+  exact diff from its job log, as in S9; don't run rewritemeta locally.
+
+### How to land it
+
+The first MR (!52998) is merged and closed, so this needs a **new MR** on fdroiddata: branch from fresh
+`upstream/master` on the fork, edit only `metadata/com.disctracker.app.yml`, one change for both builds.
+Title along the lines of "Disc Tracker: set jvmargs after expo prebuild". Or comment the same diff on
+Licaon_Kter's 2026-12-07 change and let him apply it. Either way, MR comments are written as Logan
+(style rule above). Once merged, the next build cycle should build 0.28.1; check the monitor log for
+291 and 292.
+
+### Optional app-side safeguard (suggested, not built)
+
+`withR8Release.js` already uses `withGradleProperties`. Adding `org.gradle.jvmargs` there (or a sibling
+plugin) would make the memory setting survive prebuild on its own for **future tags**. It can't help
+0.28.1 (its commit is fixed), and the recipe sed above would still override it, so the recipe fix is
+needed either way. Worth doing on `dev` with the next release; verify with a throwaway prebuild.
+
 ## Releasing after the merge (written 2026-11-26, not yet exercised for this app)
 
 No MR per release: `checkupdates` sees a `vX.Y.Z` tag and copies the latest blocks upstream. General steps:
