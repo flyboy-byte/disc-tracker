@@ -190,6 +190,10 @@ CurrentVersion: 0.27.0
 CurrentVersionCode: 274
 ```
 
+**Superseded jvmargs line (2026-12-14):** the `-Xmx4096m -XX:MaxMetaspaceSize=512m` sed above is in the right
+place (after prebuild) but 512m metaspace is too small for R8 since v0.28.1 turned R8 on. Use
+`-Xmx8g -XX:MaxMetaspaceSize=2g` (at least 1g metaspace). See "OPEN: official build runs out of memory at R8".
+
 Trailing spaces after `binary:`, `sed -i` and `{ false }/'` are deliberate. They're S2's
 rewritemeta-canonical form (S9: "copy the exact diff from the CI job log", never run rewritemeta
 locally).
@@ -432,6 +436,9 @@ directory"). Expo 57's template (`expo-template-bare-minimum@57.0.36`, `android/
 has `org.gradle.jvmargs=-Xmx2048m -XX:MaxMetaspaceSize=512m` — exactly the 2 GiB / 512 MiB Gradle
 reports. Nothing after prebuild sets it again, so the 8g/2g bump never reaches the build and R8
 runs out of metaspace.
+
+**Lesson for any Expo app on F-Droid:** set `org.gradle.jvmargs` with a sed **after** `expo prebuild --clean`,
+never on the committed `android/gradle.properties` before it, and with at least 1g metaspace once R8 is on.
 
 Same lesson as "Config-plugin durability" in `fdroid-reference.md` and the R8 flags in
 `withR8Release.js`: anything in `android/` before `prebuild --clean` is gone.
