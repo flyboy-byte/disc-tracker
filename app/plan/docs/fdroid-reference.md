@@ -148,7 +148,7 @@ unused here.
 
 ## What transfers directly to any Expo/RN F-Droid submission
 
-These four are **not DragTree-specific** — they're properties of the Expo/RN + AGP +
+These five are **not DragTree-specific** — they're properties of the Expo/RN + AGP +
 F-Droid buildserver combination and apply here too:
 
 1. **LAN IP embedded in `resources.arsc`** — `AgpConfiguratorUtils.kt`'s
@@ -177,6 +177,15 @@ F-Droid buildserver combination and apply here too:
    which changes every build. Fix if needed: a Gradle init script hooking
    `kaptReleaseKotlin` to rename the output deterministically (DragTree's
    `scripts/glide-deterministic.init.gradle`, copyable if this ever applies).
+5. **Gradle memory must be set after `expo prebuild --clean`** — prebuild regenerates
+   `android/gradle.properties` with Expo's default (`-Xmx2048m -XX:MaxMetaspaceSize=512m`), so a
+   jvmargs edit before it is lost, and 512m metaspace is too small for R8. Fix (in the recipe's
+   `prebuild:`, right after `npx expo prebuild -p android --clean`):
+   ```bash
+   sed -i 's/^org.gradle.jvmargs=.*/org.gradle.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=2g -Dfile.encoding=UTF-8/' android/gradle.properties
+   ```
+   Keep metaspace at 1g or more once R8 is on. Learned on disc-tracker's official build, 2026-12-12
+   (`fdroid-submission.md`, "OPEN: official build runs out of memory at R8").
 
 ## Why we ship only arm64-v8a + armeabi-v7a (the DragTree 100 MB lesson)
 
