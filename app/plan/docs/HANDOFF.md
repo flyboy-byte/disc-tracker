@@ -1,4 +1,4 @@
-# Handoff (written 2026-11-26 18:33 UTC, replace each time)
+# Handoff (written 2026-12-15 UTC, replace each time)
 
 Branch `dev`. The plan is `disc-scanner-scope.md`; this file is the session's leftovers.
 
@@ -13,12 +13,12 @@ Branch `dev`. The plan is `disc-scanner-scope.md`; this file is the session's le
 - `post-merge-scope.md` 1.2 empty states and 1.3 Delete-all placement (not started).
 - Say so before publishing a beta: it goes onto Logan's real app and data.
 
-## Last observed (2026-11-26 18:33 UTC)
+## Last observed (2026-12-15 UTC)
 
-- F-Droid: build logs 291 and 292 returned 404; listing API `{"error":"NOT_FOUND"}`. Phase 0 of the post-merge scope is
-  still open (watch the first build; foojay question).
-- CI: App CI green on `dev` `fc15cfa` and `d8b664d`. `main` is `322bc70`; `dev` contains it.
-- `fdroid checkupdates` with the beta tag present: `Latest tags: v0.29.0-beta.1,v0.28.1,…` then `...up to date`.
+- F-Droid: the 2026-12-12 build of 0.28.1 failed (R8 out of memory). Fix is
+  [!62317](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/62317): pipelines green, both APKs verify, open, no
+  comments. Logan: "no need to watch"; check when asked. Details: `fdroid-submission.md`, "Build-server failure".
+- beta.1 asset downloaded 3 times; no phone result reported. `scan-photos/` empty.
 
 ## Tool notes
 
@@ -31,7 +31,4 @@ Branch `dev`. The plan is `disc-scanner-scope.md`; this file is the session's le
 
 ## Not done, needs an OK
 
-- Toolbox `fdroid` skill update (public repo): items in the assessment, section 3, once a build log exists; also add the
-  beta method and the local `checkupdates` check.
 - `post-merge-scope.md` Phase 2: Azeem message, self-hosted repo, website disc data, old APK assets.
-- GitLab token returned 401 on 2026-11-26 (`glab auth login`) before any MR work.

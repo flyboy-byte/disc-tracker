@@ -5,7 +5,9 @@ file — edit here, not there. If this file conflicts with the docs it points to
 fix the pointer, don't paste the detail back up here.
 
 **Status (2026-11-26): MERGED into official F-Droid 2026-11-25** ([MR !52998](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/52998),
-upstream `17f713b5b6`); listing not yet live. Official release `v0.28.1`. **No official update is planned for now.**
+upstream `17f713b5b6`); listing not yet live: the build server ran out of memory at R8, fix in
+[!62317](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/62317) awaiting merge (`fdroid-submission.md`, "Build-server
+failure"). Official release `v0.28.1`. **No official update is planned for now.**
 Current work is on `dev`, tested through beta pre-releases (first: `v0.29.0-beta.1`). The false first-run prompt in
 `v0.28.1` is fixed there, not in any official release. R6 (Play Store) is still hard-paused.
 

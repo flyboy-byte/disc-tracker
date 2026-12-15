@@ -148,7 +148,7 @@ unused here.
 
 ## What transfers directly to any Expo/RN F-Droid submission
 
-These four are **not DragTree-specific** — they're properties of the Expo/RN + AGP +
+These five are **not DragTree-specific** — they're properties of the Expo/RN + AGP +
 F-Droid buildserver combination and apply here too:
 
 1. **LAN IP embedded in `resources.arsc`** — `AgpConfiguratorUtils.kt`'s
@@ -177,6 +177,10 @@ F-Droid buildserver combination and apply here too:
    which changes every build. Fix if needed: a Gradle init script hooking
    `kaptReleaseKotlin` to rename the output deterministically (DragTree's
    `scripts/glide-deterministic.init.gradle`, copyable if this ever applies).
+
+5. **Gradle memory must be set after `expo prebuild --clean`** (prebuild restores Expo's 2048m / 512m), with at
+   least 1g metaspace once R8 is on. A green fork pipeline does not prove it: see `fdroid-submission.md`,
+   "Build-server failure".
 
 ## Why we ship only arm64-v8a + armeabi-v7a (the DragTree 100 MB lesson)
 

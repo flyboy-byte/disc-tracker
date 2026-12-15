@@ -368,7 +368,10 @@ minified build is still unverified on hardware.
   as him, no mention of Claude and no attribution lines.
 - Old v0.28.0 release still exists with the four-ABI APKs (superseded, harmless).
 
-## OPEN: foojay sed (2026-10-25) — not applied, wait and see
+## ~~OPEN:~~ foojay sed (2026-10-25) — CLOSED 2026-12-14, not needed
+
+The build server got through Gradle configuration and into R8 without it (2026-12-12 logs). The original note
+follows.
 
 An outside review flagged that our recipe lacks drag-tree's foojay line. Facts checked 2026-10-25:
 - Upstream commit `e3d332b139` ("dragtree - remove foojay", Licaon_Kter, 2026-10-20, empty message) added
@@ -389,6 +392,29 @@ blocks before the prebuild line, citing `e3d332b139`, one change per push.
 
 Also checked: no rebase needed. Branch is 1069 behind upstream master but GitLab reports no conflicts and
 the MR only adds a new file. Leave it unless a maintainer asks.
+
+## Build-server failure after the merge (2026-12-12) and the fix (!62317)
+
+Status 2026-12-14: [MR !62317](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/62317) open and mergeable, no
+comments. **Not yet merged; not yet proven on the build server.**
+
+- F-Droid built 291 and 292 on 2026-12-12; both failed in `:app:minifyReleaseWithR8` with
+  `OutOfMemoryError: Metaspace`. Gradle reported 2 GiB heap / 512 MiB metaspace. Logs:
+  `https://f-droid.org/repo/com.disctracker.app_291.log.gz` and `..._292.log.gz`.
+- Cause: `expo prebuild --clean` regenerates `android/gradle.properties` with 2048m / 512m. Maintainer commits
+  `8b9c15c0` and `938442c4` raised the heap with a sed placed before prebuild, so it never applied. Our original
+  512m metaspace line was also too small.
+- Fix: in both builds, `sed` `^org.gradle.jvmargs=` to `-Xmx8g -XX:MaxMetaspaceSize=2g` right after prebuild; the
+  two earlier lines removed. Fork branch `com.disctracker.app-jvmargs`, commit `d6d5a440ed`.
+
+| Attempt | Change | Result |
+| --- | --- | --- |
+| !52998 (2026-11-25) | 4096m / 512m after prebuild | fork CI green and verified; build server OOM |
+| maintainer, 12-07 and 12-09 | 8g / 2g before prebuild | no effect (discarded by prebuild) |
+| !62317 (2026-12-14) | 8g / 2g after prebuild | fork and MR pipelines green, both APKs verify; build server pending |
+
+After it merges, read the build logs again. A green pipeline was not proof last time. The same analysis, with a full
+copy of the 292 log, is on the closed, unmerged PR #1 (branch `docs/fdroid-r8-oom-recipe-fix`).
 
 ## Releasing after the merge (written 2026-11-26, not yet exercised for this app)
 
