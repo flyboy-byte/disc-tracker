@@ -6,14 +6,14 @@ fix the pointer, don't paste the detail back up here.
 
 **Status (2026-11-26): MERGED into official F-Droid 2026-11-25** ([MR !52998](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/52998),
 upstream `17f713b5b6`); listing not yet live: the build server ran out of memory at R8, fix in
-[!62317](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/62317) awaiting merge (`fdroid-submission.md`, "Build-server
+[!62317](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/62317) merged 2026-12-15, not yet tested by the build server (`fdroid-submission.md`, "Build-server
 failure"). Official release `v0.28.1`. **No official update is planned for now.**
 Current work is on `dev`, tested through beta pre-releases (first: `v0.29.0-beta.1`). The false first-run prompt in
 `v0.28.1` is fixed there, not in any official release. R6 (Play Store) is still hard-paused.
 
 **Future work lives on the `dev` branch.** Direction: slim the app down and make it easier to use
 (`app/plan/docs/slim-scope.md`). The disc scanner idea was dropped 2026-12-15. `main` stays releasable. **Beta tags:** F-Droid reads the latest tags from any branch, so a tagged commit
-must keep the committed version at the current official one (that file, "Test builds").
+must keep the committed version at the current official one (`app/plan/docs/disc-scanner-scope.md`, "Test builds").
 
 ## Where the real state lives (read these, not your memory of past sessions)
 
