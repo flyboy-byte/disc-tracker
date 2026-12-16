@@ -11,8 +11,8 @@ failure"). Official release `v0.28.1`. **No official update is planned for now.*
 Current work is on `dev`, tested through beta pre-releases (first: `v0.29.0-beta.1`). The false first-run prompt in
 `v0.28.1` is fixed there, not in any official release. R6 (Play Store) is still hard-paused.
 
-**Disc scanner work lives on the `dev` branch** (`app/plan/docs/disc-scanner-scope.md` there; you are on `dev` if that
-file exists). `main` stays releasable. **Beta tags:** F-Droid reads the latest tags from any branch, so a tagged commit
+**Future work lives on the `dev` branch.** Direction: slim the app down and make it easier to use
+(`app/plan/docs/slim-scope.md`). The disc scanner idea was dropped 2026-12-15. `main` stays releasable. **Beta tags:** F-Droid reads the latest tags from any branch, so a tagged commit
 must keep the committed version at the current official one (that file, "Test builds").
 
 ## Where the real state lives (read these, not your memory of past sessions)

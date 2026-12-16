@@ -1,15 +1,14 @@
 # Handoff (written 2026-12-15 UTC, replace each time)
 
-Branch `dev`. The plan is `disc-scanner-scope.md`; this file is the session's leftovers.
+Branch `dev`. The plan is `slim-scope.md` (scanner dropped 2026-12-15); this file is the session's leftovers.
 
 ## Waiting on Logan
 
 1. Try `v0.29.0-beta.1` on the phone ("Phone check for beta.1" in the scope doc). 0 downloads when written.
-2. About 30 disc photos in `scan-photos/` (empty when written). They start S0.
 
 ## Next work that needs neither
 
-- S1 quick add (not started). Ship it as `v0.29.0-beta.2` with `app/scripts/publish-beta.sh 0.29.0 2 --publish`.
+- Pick from `slim-scope.md` (nothing started). A first build would ship as `v0.29.0-beta.2` with `app/scripts/publish-beta.sh 0.29.0 2 --publish`.
 - `post-merge-scope.md` 1.2 empty states and 1.3 Delete-all placement (not started).
 - Scoped, not started: ideas from a web fork (two-color discs, Suggest on the website, list view) in `fork-ideas-scope.md`.
 - Say so before publishing a beta: it goes onto Logan's real app and data.

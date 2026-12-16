@@ -1,4 +1,7 @@
-# Disc scanner: scope (2026-11-26)
+# Disc scanner: scope (2026-11-26) — DROPPED 2026-12-15
+
+> **Dropped by Logan, 2026-12-15.** No scanner, no models. The direction is now `slim-scope.md`. Kept for the record,
+> and because **"Test builds" below is still how betas are published.** Everything else here is history.
 
 Status (2026-11-26): **no scanner code yet.** Beta pipeline built; `v0.29.0-beta.1` published, **not yet tried on a phone.**
 Next: the beta phone check, and Logan's disc photos for S0. Lives on branch `dev`. Resume notes: `HANDOFF.md`. Option research and sources:

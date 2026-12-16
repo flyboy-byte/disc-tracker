@@ -17,7 +17,6 @@ An optional second color; the card's color stripe splits top/bottom.
 - App (the fork has nothing for this): migration in `src/db/migrations.ts`, `src/db/db.ts`, `src/utils/disc.ts`,
   `DiscFormModal`, `DiscCard`, `FieldView`, `BagReportModal`, `src/utils/backup.ts` and `src/utils/csv.ts`.
 - Done when: old backups and CSVs still import, and `color2` survives backup/restore and CSV round trips.
-- Touches the scanner's color fill (`disc-scanner-scope.md`, S2): that would fill the first color only.
 
 ## 2. The app's Disc Suggest on the website
 
