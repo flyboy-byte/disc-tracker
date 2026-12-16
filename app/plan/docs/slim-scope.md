@@ -85,3 +85,13 @@ plain formulas; no AI, network or account at runtime.
 Limit: flight numbers are manufacturer ratings and there is no measured dataset for most molds. A model can get the shapes
 much more believable; "accurate" needs real throws.
 5. Basic 3D rendering of the flight, with depth and maybe a movable 3D camera (Logan's idea, 2026-12-15, "just ideas").
+
+## More future ideas Logan liked (2026-12-15)
+
+Just ideas, not ranked or scheduled. Notes are Claude's.
+
+- **"If found, call me" generator and print.** Name and number entered once, out comes a printable label or QR code for
+  the discs. Can be made on the phone, offline; the number never leaves it.
+- **Photos of each disc.** Picking an existing photo needs no permission. To settle: photo size in backups, and stripping
+  location data.
+- **"What am I missing?"** One line on the bag naming a gap, e.g. nothing understable between 7 and 9 speed.
