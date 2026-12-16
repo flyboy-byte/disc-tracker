@@ -11,6 +11,7 @@ Branch `dev`. The plan is `disc-scanner-scope.md`; this file is the session's le
 
 - S1 quick add (not started). Ship it as `v0.29.0-beta.2` with `app/scripts/publish-beta.sh 0.29.0 2 --publish`.
 - `post-merge-scope.md` 1.2 empty states and 1.3 Delete-all placement (not started).
+- Scoped, not started: ideas from a web fork (two-color discs, Suggest on the website, list view) in `fork-ideas-scope.md`.
 - Say so before publishing a beta: it goes onto Logan's real app and data.
 
 ## Last observed (2026-12-15 UTC)
