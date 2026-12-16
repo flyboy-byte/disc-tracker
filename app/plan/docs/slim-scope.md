@@ -61,10 +61,10 @@ a filters row and the Add button.
 Depends on a disc catalog for the search results: none ships with the app, so with no catalog downloaded the sheet must
 still add a typed name in one step and offer the download.
 
-## Second target: the flight model
+## Future idea: the flight model
 
 Logan, 2026-12-15: "i would target the flight model with maybe more visual stuff and use leading ai reasoning to get really
-good flight data". This ranks above the other feature ideas. Scope below is PROPOSED by Claude, nothing built.
+good flight data". Later the same day: "these are just ideas im adding to future feature scope". Not ranked or scheduled. Details below are PROPOSED by Claude.
 
 **Visuals** (can start on the current model):
 
