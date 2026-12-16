@@ -29,3 +29,34 @@ All fit offline, no account, no new permission. None found in the app or the gra
 2. **Your stats from rounds you already logged**: best round per course, average, birdies, trend.
 3. **Ace wall**: the disc, course, hole and date for each ace.
 4. **Lost and lent discs**: mark a disc lost or lent to someone, so the bag stays true.
+
+## First priority (Logan, 2026-12-15)
+
+> "i need to make it 2 or 3 times easier to open add a disk and view my collection and bag"
+
+This comes before the feature ideas. Design below is PROPOSED by Claude, not yet approved, not built.
+
+### Today, from reading the code
+
+Adding one disc to today's bag, about 9 actions: tap Add, tap the Mold field (Manufacturer is first), type, tap a
+suggestion, scroll past about ten fields to Color at the very bottom, tap a color, tap Add, switch to Collection, find the
+disc and tap "In bag". The form closes after each disc. Before the first disc card there is a scope switch, a search box,
+a filters row and the Add button.
+
+### Proposed
+
+1. **Add sheet:** opens with the keyboard up in one search box. Tap a result, tap a color, tap "Add to bag" (or "Just
+   collection"). Stays open for the next disc. Plastic, weight, numbers, notes and the rest behind "More details".
+2. **One list instead of two tabs:** "In my bag" on top, "Everything else" below, one search over both. A toggle on each
+   row moves a disc in or out of the bag without opening anything.
+3. **Compact rows:** color, mold, flight numbers on one line so a whole bag fits on one screen. Tap for the full card.
+4. **Controls out of the way:** filters and sort behind one icon; Add as a floating + button.
+
+### Done when
+
+- Add a known disc to the bag: 4 taps or fewer plus typing (about 9 today).
+- A 15-disc bag is readable on opening the app with little or no scrolling.
+- Existing discs, backups and CSV unchanged.
+
+Depends on a disc catalog for the search results: none ships with the app, so with no catalog downloaded the sheet must
+still add a typed name in one step and offer the download.
