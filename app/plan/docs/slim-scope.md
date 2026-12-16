@@ -84,3 +84,4 @@ plain formulas; no AI, network or account at runtime.
 
 Limit: flight numbers are manufacturer ratings and there is no measured dataset for most molds. A model can get the shapes
 much more believable; "accurate" needs real throws.
+5. Basic 3D rendering of the flight, with depth and maybe a movable 3D camera (Logan's idea, 2026-12-15, "just ideas").
