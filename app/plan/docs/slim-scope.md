@@ -60,3 +60,27 @@ a filters row and the Add button.
 
 Depends on a disc catalog for the search results: none ships with the app, so with no catalog downloaded the sheet must
 still add a typed name in one step and offer the download.
+
+## Second target: the flight model
+
+Logan, 2026-12-15: "i would target the flight model with maybe more visual stuff and use leading ai reasoning to get really
+good flight data". This ranks above the other feature ideas. Scope below is PROPOSED by Claude, nothing built.
+
+**Visuals** (can start on the current model):
+
+1. The disc animates along its line: out, turn, fade.
+2. Top view plus side view, so height is visible.
+3. Two discs overlaid on one field ("Teebird or Leopard here?").
+4. A landing zone in place of one exact dot.
+
+**Better flight data.** Read as: a frontier model does the research and model-building at development time. The app gets
+plain formulas; no AI, network or account at runtime.
+
+1. Write down what a good flight must do (published aerodynamics, known behavior per disc class) as tests, before tuning.
+2. Build it as `physicsV2.ts` beside the current port (the parked Physics V2 track, `PORT_PLAN.md`). The current model
+   stays the default until V2 is clearly better.
+3. Check it against the shotshaper sim where that has data (drivers only) and against real throws for putters and mids.
+4. Show both arcs side by side in a beta before switching anything.
+
+Limit: flight numbers are manufacturer ratings and there is no measured dataset for most molds. A model can get the shapes
+much more believable; "accurate" needs real throws.
