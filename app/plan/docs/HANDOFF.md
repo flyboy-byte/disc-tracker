@@ -1,6 +1,6 @@
 # Handoff (written 2026-12-15 UTC, replace each time)
 
-Branch `dev`. The plan is `slim-scope.md` (scanner dropped 2026-12-15); this file is the session's leftovers.
+Branch `dev`. First `production-scope.md`, then `slim-scope.md` (scanner dropped 2026-12-15); this file is the session's leftovers.
 
 ## Waiting on Logan
 
