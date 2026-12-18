@@ -1,5 +1,10 @@
 # Proposal: hosting a Try Discs catalog download on this VPS
 
+> **Current layout (2026-12-17):** The historical `~/disc_tracker/data/` paths below were the
+> pre-privilege-separation layout. Runtime data now lives at `/var/lib/disc_tracker/data/`;
+> use `tools/trydiscs-sync.js publish`, which targets `/var/lib/disc_tracker/data/catalog/`.
+> The service code lives in `/opt/disc_tracker/` and runs as `disc`.
+
 **For:** whoever reviews this on the VPS (a separate Claude Code session with direct box access,
 or Logan directly). Written to be self-contained — no other context needed.
 

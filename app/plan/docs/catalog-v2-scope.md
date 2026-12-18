@@ -1,5 +1,9 @@
 # Catalog-v2 — optional downloaded disc catalog — scope
 
+> **Current VPS paths (2026-12-17):** The deployment details in this historical scope record use
+> the former `ubuntu@51.81.80.126` and `~/disc_tracker/data/` layout. The publisher now uses the
+> `flyboybyte` SSH alias and writes to `/var/lib/disc_tracker/data/catalog/`.
+
 **Status (2026-08-18): LIVE AND FULLY VERIFIED, END TO END, ON A REAL DEVICE.** `app.py`'s
 `/catalog/*` routes deployed via `deploy.sh`; real data published via
 `tools/trydiscs-sync.js publish` (`catalogVersion=2`, 1,874 discs, `datasetVersion=2026-08-14`).

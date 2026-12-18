@@ -24,7 +24,7 @@
 //   whole point of reconcile is catching a bad pull before it goes live to real users.
 //
 // `publish` is intentionally separate from deploy.sh — deploy.sh pushes CODE via git; this
-// pushes PRIVATE DATA via scp straight to data/catalog/ on the VPS, which is gitignored and
+// pushes PRIVATE DATA via scp straight to the VPS's persistent data/catalog/, which is gitignored and
 // never touched by `git pull`. That separation is the whole point: the generated TryDiscs
 // catalog must never land in the public GitHub repo (Try Discs' own term of use).
 //
@@ -43,11 +43,11 @@ const API_BASE = 'https://api.trydiscs.com/v1';
 const PAGE_LIMIT = 2000;
 const SCHEMA_VERSION = 1;
 
-// Same VPS/user deploy.sh already uses (ubuntu@51.81.80.126) -- publishing via SSH/SCP goes
+// Same VPS SSH alias as deploy.sh -- publishing via SSH/SCP goes
 // straight to the IP that's already a trusted known_host, not the public HTTPS domain
 // (disc.flyboybyte.com), which is a separate, unrelated hostname for the app's own requests.
-const PUBLISH_HOST = 'ubuntu@51.81.80.126';
-const PUBLISH_PATH = '~/disc_tracker/data/catalog/';
+const PUBLISH_HOST = 'flyboybyte';
+const PUBLISH_PATH = '/var/lib/disc_tracker/data/catalog/';
 
 const CACHE_DIR = path.join(__dirname, '.trydiscs-cache');
 const CATALOG_CACHE = path.join(CACHE_DIR, 'catalog.json');
@@ -383,7 +383,7 @@ function cmdPublish(args) {
 
   console.log(`Publishing catalogVersion=${manifest.catalogVersion} (${manifest.asset}) to ${dest} ...`);
   execFileSync('scp', [MANIFEST_PATH, assetPath, dest], { stdio: 'inherit' });
-  console.log('✓ Published. data/catalog/ on the VPS is gitignored — this never touches git history.');
+  console.log('✓ Published to /var/lib/disc_tracker/data/catalog/ on the VPS; this never touches git history.');
 }
 
 async function main() {
