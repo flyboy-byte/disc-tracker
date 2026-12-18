@@ -395,8 +395,15 @@ the MR only adds a new file. Leave it unless a maintainer asks.
 
 ## Build-server failure after the merge (2026-12-12) and the fix (!62317)
 
-Status 2026-12-14: [MR !62317](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/62317) open and mergeable, no
-comments. **Not yet merged; not yet proven on the build server.**
+Status 2026-12-17: [MR !62317](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/62317) **merged
+2026-12-15 at 10:22 UTC. No official listing yet** (package API returns 404). Upstream still targets
+0.28.1, version codes 291/292. The latest published logs started 2026-12-15 at 20:10/22:10 UTC,
+but both still ran the **old recipe**: the heap sed appears before `expo prebuild --clean`, and
+Gradle reports 2 GiB heap / 512 MiB metaspace before failing with `OutOfMemoryError: Metaspace`.
+These are not evidence that the merged fix failed; a server run using the corrected recipe is still unproven.
+Sources: [291 log](https://f-droid.org/repo/com.disctracker.app_291.log.gz),
+[292 log](https://f-droid.org/repo/com.disctracker.app_292.log.gz),
+[upstream metadata](https://gitlab.com/fdroid/fdroiddata/-/blob/master/metadata/com.disctracker.app.yml).
 
 - F-Droid built 291 and 292 on 2026-12-12; both failed in `:app:minifyReleaseWithR8` with
   `OutOfMemoryError: Metaspace`. Gradle reported 2 GiB heap / 512 MiB metaspace. Logs:

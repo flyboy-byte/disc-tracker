@@ -13,16 +13,20 @@
 // adjust the sliders below; the reference diagrams collapse behind a toggle; the disc picker
 // moved from a long inline list into a compact selector + bottom-sheet modal.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Linking, Modal, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, Linking, Modal, Pressable, StyleSheet, Switch, Text, TextInput, View, useWindowDimensions } from 'react-native';
 // gesture-handler's ScrollView (not react-native's) — its NativeViewGestureHandler
 // negotiates touch claims with nested native views (our rotated Slider) properly;
 // plain RN ScrollView won on-device even with scrollEnabled toggling (confirmed
 // 2026-07-23, see VerticalSlider.tsx).
-import { ScrollView } from 'react-native-gesture-handler';
+import { FlatList, ScrollView } from 'react-native-gesture-handler';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from 'expo-router';
 import AngleRefDiagrams from '../../src/components/AngleRefDiagrams';
-import FlightArcSvg from '../../src/components/FlightArcSvg';
-import SimArcSvg from '../../src/components/SimArcSvg';
+import FlightVisualizer, { type VisualFlight } from '../../src/components/FlightVisualizer';
+import SegmentedControl from '../../src/components/SegmentedControl';
+import { legacyFlight, physicalFlight, resolveBaselineShot } from '../../src/flight/trajectory';
+import PhysicalReleaseControls from '../../src/components/PhysicalReleaseControls';
+import { explicitFromShot, withExplicitRelease, type ExplicitRelease } from '../../src/flight/explicitRelease';
 import HyzerReferenceDiagram from '../../src/components/HyzerReferenceDiagram';
 import NumberInput from '../../src/components/NumberInput';
 import VerticalSlider from '../../src/components/VerticalSlider';
@@ -31,7 +35,6 @@ import Icon from '../../src/components/Icon';
 import { colors, tints } from '../../src/theme';
 import { STAB_META, stab, type Disc } from '../../src/utils/disc';
 import { applyModifiers, estimateDist, type BaseDisc, type SliderValues } from '../../src/utils/legacyPhysics';
-import { simulateShot } from '../../src/physics/sim/simulateShot';
 import { pickArchetype } from '../../src/physics/sim/pickArchetype';
 import type { Archetype } from '../../src/physics/sim/coeffs';
 
@@ -57,6 +60,9 @@ function sliderLabel(key: keyof SliderValues, v: number): string {
 }
 
 export default function FlightShaperScreen() {
+  const insets = useSafeAreaInsets();
+  const viewport = useWindowDimensions();
+  const compactViewport = viewport.height < 650 || viewport.fontScale > 1.3;
   const [loading, setLoading] = useState(true);
   const [userId, setUserId] = useState<number | null>(null);
   const [bagDiscs, setBagDiscs] = useState<Disc[]>([]);
@@ -71,11 +77,29 @@ export default function FlightShaperScreen() {
   // set when the user overrides the auto-pick; simArchetypeManual re-arms auto on a new disc.
   const [physicsSimOn, setPhysicsSimOn] = useState(false);
   const [crosswind, setCrosswind] = useState(0);
+  const [explicitRelease, setExplicitRelease] = useState<ExplicitRelease | null>(null);
+  const [releaseDraftSeed, setReleaseDraftSeed] = useState<ExplicitRelease | null>(null);
+  const [settledInputs, setSettledInputs] = useState({ sliders: DEFAULT_SLIDERS, crosswind: 0 });
+  useEffect(() => {
+    const timer = setTimeout(() => setSettledInputs({ sliders, crosswind }), 100);
+    return () => clearTimeout(timer);
+  }, [sliders, crosswind]);
+  const calcSliders = physicsSimOn ? settledInputs.sliders : sliders;
+  const calcCrosswind = physicsSimOn ? settledInputs.crosswind : crosswind;
+  const simUpdating = physicsSimOn && (settledInputs.sliders !== sliders || settledInputs.crosswind !== crosswind);
   const [manualArchetype, setManualArchetype] = useState<Archetype | null>(null);
   const [simArchetypeManual, setSimArchetypeManual] = useState(false);
   // R2 layout state: compact disc-picker modal + collapsed reference diagrams (collapsed by
   // default so the sliders sit right under the pinned arc). Pure presentation.
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerTarget, setPickerTarget] = useState<'primary' | 'compare'>('primary');
+  const [pickerScope, setPickerScope] = useState<'bag' | 'all'>('bag');
+  const [pickerSearch, setPickerSearch] = useState('');
+  const [comparing, setComparing] = useState(false);
+  const [compareMode, setCompareMode] = useState<Mode>('bag');
+  const [compareId, setCompareId] = useState<number | null>(null);
+  const [compareManual, setCompareManual] = useState<BaseDisc>({ speed: 7, glide: 5, turn: -2, fade: 1 });
+  const [moreControls, setMoreControls] = useState(false);
   const [diagramsOpen, setDiagramsOpen] = useState(false);
   // Guards the one-time "auto-select the fastest disc + fall back to Manual mode if the
   // bag is empty" behavior so it only fires on first load, not on every refocus below.
@@ -88,7 +112,7 @@ export default function FlightShaperScreen() {
       setUserId(uid);
       setBagDiscs(discs);
       setArcView((meta.arcView as ArcView) || 'RHBH');
-      const sorted = [...discs].sort((a, b) => b.speed - a.speed);
+      const sorted = [...discs].sort((a, b) => Number(!!b.inBag) - Number(!!a.inBag) || b.speed - a.speed);
       if (sorted.length) {
         setSelectedBagId(sorted[0].id ?? null);
       } else {
@@ -118,8 +142,33 @@ export default function FlightShaperScreen() {
 
   const sortedBag = useMemo(() => [...bagDiscs].sort((a, b) => b.speed - a.speed), [bagDiscs]);
   const selectedBagDisc = useMemo(() => bagDiscs.find((d) => d.id === selectedBagId) ?? null, [bagDiscs, selectedBagId]);
+  const rawCompare: (BaseDisc & { mold?: string; weight?: string }) | null = compareMode === 'bag' ? bagDiscs.find((d) => d.id === compareId) ?? null : compareManual;
+  // Database refetches create fresh objects. Keep equivalent flight inputs stable so tab
+  // refocus and unrelated bag edits do not restart playback or rebuild GPU geometry.
+  const compareDisc = useMemo(() => rawCompare ? ({ speed: rawCompare.speed, glide: rawCompare.glide,
+    turn: rawCompare.turn, fade: rawCompare.fade, mold: rawCompare.mold, weight: rawCompare.weight }) : null,
+  [!!rawCompare, rawCompare?.speed, rawCompare?.glide, rawCompare?.turn, rawCompare?.fade,
+    rawCompare?.mold, rawCompare?.weight]);
+  const pickerMode = pickerTarget === 'primary' ? mode : compareMode;
+  const pickerManual = pickerTarget === 'primary' ? manual : compareManual;
+  const pickerRows = useMemo(() => sortedBag.filter((d) => {
+    const q = pickerSearch.trim().toLowerCase();
+    return (pickerScope === 'all' || d.inBag) && (!q || `${d.mfr} ${d.mold} ${d.plastic ?? ''} ${d.weight ?? ''}`.toLowerCase().includes(q));
+  }), [sortedBag, pickerSearch, pickerScope]);
+  useEffect(() => {
+    if (loading) return;
+    if (mode === 'bag' && !bagDiscs.some((d) => d.id === selectedBagId)) {
+      const fallback = bagDiscs.find((d) => d.inBag) ?? bagDiscs[0];
+      if (fallback) setSelectedBagId(fallback.id ?? null); else setMode('manual');
+    }
+    if (compareMode === 'bag' && compareId != null && !bagDiscs.some((d) => d.id === compareId)) setComparing(false);
+  }, [bagDiscs, loading, mode, selectedBagId, compareMode, compareId]);
 
-  const baseDisc: (BaseDisc & { mold?: string; mfr?: string }) | null = mode === 'bag' ? selectedBagDisc : manual;
+
+  const rawBase = mode === 'bag' ? selectedBagDisc : manual;
+  const baseDisc = useMemo(() => rawBase ? ({ speed: rawBase.speed, glide: rawBase.glide,
+    turn: rawBase.turn, fade: rawBase.fade }) : null,
+  [!!rawBase, rawBase?.speed, rawBase?.glide, rawBase?.turn, rawBase?.fade]);
 
   const adjusted = useMemo(() => (baseDisc ? applyModifiers(baseDisc, sliders) : null), [baseDisc, sliders]);
   const dist = useMemo(
@@ -146,39 +195,54 @@ export default function FlightShaperScreen() {
     return baseDisc ? pickArchetype(baseDisc) : 'dd2';
   }, [simArchetypeManual, manualArchetype, baseDisc]);
 
-  // Run the on-device sim only in sim mode. simulateShot is a few hundred RK45 steps — fast
-  // enough to run synchronously on slider changes; if it ever janks, debounce here.
-  const simResult = useMemo(() => {
-    if (!physicsSimOn || !baseDisc) return null;
-    return simulateShot({
-      archetype: simArchetype,
-      pdgaSpeed: baseDisc.speed ?? 7,
-      hyzer: sliders.hyzer,
-      nose: sliders.nose,
-      wind: sliders.wind,
-      crosswind,
-      armSpeed: sliders.armSpeed,
-      spin: sliders.spin,
-      arcView,
-      weightG,
-    });
-  }, [physicsSimOn, baseDisc, simArchetype, sliders, crosswind, arcView, weightG]);
+  const visual = useMemo(() => {
+    if (!baseDisc) return { flights: [] as VisualFlight[], reference: undefined, error: '' };
+    try {
+      const makeLegacy = (disc: BaseDisc) => legacyFlight(disc, calcSliders, arcView);
+      const baselineShot = physicsSimOn ? resolveBaselineShot({ archetype: simArchetype, pdgaSpeed: baseDisc.speed ?? 7,
+        hyzer: calcSliders.hyzer, nose: calcSliders.nose, wind: calcSliders.wind, crosswind: calcCrosswind, armSpeed: calcSliders.armSpeed, spin: calcSliders.spin, arcView, weightG }) : null;
+      const primaryShot = baselineShot && explicitRelease ? withExplicitRelease(baselineShot, explicitRelease) : baselineShot;
+      const flights: VisualFlight[] = [{ key: 'primary', label: mode === 'bag' ? selectedBagDisc?.mold || 'Selected disc' : 'Manual disc', color: colors.accent,
+        flight: primaryShot ? physicalFlight(primaryShot) : makeLegacy(baseDisc) }];
+      if (comparing && compareDisc) {
+        let flight;
+        if (primaryShot) {
+          const recorded = 'weight' in compareDisc ? parseFloat(compareDisc.weight ?? '') : NaN;
+          const profile = { archetype: pickArchetype(compareDisc), massKg: Math.max(0.14, Math.min(0.2, Number.isFinite(recorded) ? recorded / 1000 : 0.175)) };
+          flight = physicalFlight({ ...primaryShot, profile, assumptions: ['Driver archetype approximation', 'Shared physical release and wind from primary disc', `Mass ${Math.round(profile.massKg * 1000)}g`] });
+        } else flight = makeLegacy(compareDisc);
+        flights.push({ key: 'compare', label: 'mold' in compareDisc ? compareDisc.mold || 'Comparison disc' : 'Manual comparison', color: colors.sim, flight });
+      }
+      const changed = Object.entries(DEFAULT_SLIDERS).some(([k, v]) => calcSliders[k as keyof SliderValues] !== v);
+      return { flights, reference: !physicsSimOn && !comparing && changed ? legacyFlight(baseDisc, DEFAULT_SLIDERS, arcView) : undefined, error: '' };
+    } catch {
+      return { flights: [] as VisualFlight[], reference: undefined, error: 'Could not calculate this flight. Reset the conditions or choose another disc.' };
+    }
+  }, [baseDisc, mode, selectedBagDisc?.mold, calcSliders, arcView, physicsSimOn, simArchetype, calcCrosswind, weightG, comparing, compareDisc, explicitRelease]);
+  const simCaveat = physicsSimOn && (baseDisc != null && (baseDisc.speed ?? 7) <= 8 || comparing && compareDisc != null && (compareDisc.speed ?? 7) <= 8);
 
-  const showSim = physicsSimOn && simResult != null;
-  const simCaveat = physicsSimOn && baseDisc != null && (baseDisc.speed ?? 7) <= 8;
-
+  const openPicker = (target: 'primary' | 'compare') => { setPickerTarget(target); setPickerSearch(''); setPickerScope('bag'); setPickerOpen(true); };
+  const setPickerMode = (next: Mode) => {
+    if (pickerTarget === 'primary') setMode(next);
+    else { setCompareMode(next); if (next === 'manual') setComparing(true); }
+  };
+  const setPickerManual = (field: keyof BaseDisc, value: number) => {
+    if (pickerTarget === 'primary') setManual((m) => ({ ...m, [field]: value }));
+    else { setCompareManual((m) => ({ ...m, [field]: value })); setComparing(true); }
+  };
   const changeArcView = async (v: ArcView) => {
     setArcView(v);
     if (userId != null) await setMeta(userId, { arcView: v });
   };
 
-  const resetSliders = () => setSliders(DEFAULT_SLIDERS);
-  const setSlider = (key: keyof SliderValues) => (v: number) => setSliders((s) => ({ ...s, [key]: Math.round(v) }));
+  const resetSliders = () => { setSliders(DEFAULT_SLIDERS); setCrosswind(0); setExplicitRelease(null); setReleaseDraftSeed(null); };
+  const setSlider = (key: keyof SliderValues) => (v: number) => setSliders((s) => s[key] === Math.round(v) ? s : { ...s, [key]: Math.round(v) });
 
   const pickBagDisc = (id: number | null) => {
-    setSelectedBagId(id);
+    if (pickerTarget === 'compare') { setCompareId(id); setCompareMode('bag'); setComparing(true); }
+    else setSelectedBagId(id);
     setPickerOpen(false);
-    setSimArchetypeManual(false); // a newly selected disc re-engages archetype auto-pick
+    if (pickerTarget === 'primary') setSimArchetypeManual(false);
   };
 
   // Label shown on the compact selector button in the pinned header.
@@ -195,14 +259,14 @@ export default function FlightShaperScreen() {
   }
 
   return (
-    <View style={styles.container}>
+    <FlightScreenBody compact={compactViewport} scrollEnabled={scrollEnabled}>
       {/* ===== PINNED TOP: selector + arc + adjusted (always visible) ===== */}
       <View style={styles.pinned}>
         <Text style={styles.title}>Flight Shaper</Text>
 
         <View style={styles.headerRow}>
           {/* compact disc selector — opens the picker modal */}
-          <Pressable style={styles.discSelect} onPress={() => setPickerOpen(true)} hitSlop={5} accessibilityRole="button" accessibilityLabel="Choose disc">
+          <Pressable style={styles.discSelect} onPress={() => openPicker('primary')} hitSlop={5} accessibilityRole="button" accessibilityLabel="Choose disc">
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={styles.discSelectName} numberOfLines={1}>{selectorTitle}</Text>
               {selectorSub && <Text style={styles.discSelectSub}>{selectorSub}</Text>}
@@ -220,22 +284,18 @@ export default function FlightShaperScreen() {
           </View>
         </View>
 
-        <View style={styles.arcWrap}>
-          {showSim ? (
-            <SimArcSvg points={simResult!.points} />
-          ) : baseDisc && adjusted ? (
-            <FlightArcSvg adjusted={adjusted} baseDisc={baseDisc} sliders={sliders} arcView={arcView} />
-          ) : (
-            <Text style={styles.emptyText}>Select a disc to see its flight</Text>
-          )}
+        <View style={styles.compareActions}>
+          <Pressable style={styles.resetBtn} accessibilityRole="button" accessibilityLabel="Compare another disc" onPress={() => openPicker('compare')}><Text style={styles.resetBtnText}>{comparing ? 'Change comparison' : 'Compare another disc'}</Text></Pressable>
+          {comparing && <Pressable style={styles.resetBtn} accessibilityRole="button" onPress={() => setComparing(false)}><Text style={styles.resetBtnText}>Remove comparison</Text></Pressable>}
         </View>
-        <View style={styles.teeRow}>
-          <Text style={styles.teeLabel}>Tee</Text>
-          <Text style={styles.teeLabel}>{arcView}</Text>
-          <Text style={styles.teeLabel}>Landing</Text>
-        </View>
+        {simUpdating && <Text style={styles.simInfoText}>Updating flight…</Text>}
+        {visual.error ? <Text accessibilityRole="alert" style={styles.emptyText}>{visual.error}</Text>
+          : visual.flights.length ? <FlightVisualizer flights={visual.flights} reference={visual.reference} onEnable3D={() => setPhysicsSimOn(true)} />
+          : <Text style={styles.emptyText}>Select a disc to see its flight</Text>}
+        {simCaveat && <Text style={styles.simInfoText}>Driver-only data; slower discs are approximations.</Text>}
+        {physicsSimOn && comparing && <Text style={styles.simInfoText}>Comparison uses the same launch speed, spin and release angles.</Text>}
 
-        {baseDisc && adjusted && (
+        {!physicsSimOn && baseDisc && adjusted && Object.entries(DEFAULT_SLIDERS).some(([k, v]) => sliders[k as keyof SliderValues] !== v) && (
           <View style={styles.adjRow}>
             <Text style={styles.adjLabel}>ADJUSTED</Text>
             <View style={[styles.badge, { backgroundColor: STAB_META[stab(adjusted)].color }]}>
@@ -249,7 +309,7 @@ export default function FlightShaperScreen() {
       </View>
 
       {/* ===== SCROLLING: sliders + collapsible diagrams + distance ===== */}
-      <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent} scrollEnabled={scrollEnabled}>
+      <FlightConditions compact={compactViewport} scrollEnabled={scrollEnabled}>
         <View style={styles.card}>
           <View style={styles.rowBetween}>
             <Text style={[styles.sectionLabel, { marginBottom: 0 }]}>CONDITIONS</Text>
@@ -258,6 +318,14 @@ export default function FlightShaperScreen() {
             </Pressable>
           </View>
 
+          <View style={styles.sliderBank}>
+            <SliderCol label="Hyzer" defaultValue={0} formatKey="hyzer" unit="degrees" value={sliders.hyzer} min={-30} max={30} isDefault={sliders.hyzer === 0} onChange={setSlider('hyzer')} onScrollLock={setScrollEnabled} />
+            <SliderCol label="Wind" defaultValue={0} formatKey="wind" unit="mph" value={sliders.wind} min={-20} max={20} isDefault={sliders.wind === 0} onChange={setSlider('wind')} onScrollLock={setScrollEnabled} />
+
+            {!(physicsSimOn && explicitRelease) && <SliderCol label="Arm" defaultValue={100} formatKey="armSpeed" unit="effort" value={sliders.armSpeed} min={50} max={100} isDefault={sliders.armSpeed === 100} onChange={setSlider('armSpeed')} onScrollLock={setScrollEnabled} />}
+          </View>
+          <Pressable style={styles.collapseToggle} onPress={() => setMoreControls((v) => !v)} accessibilityRole="button" accessibilityState={{ expanded: moreControls }}><Text style={styles.collapseToggleText}>{moreControls ? 'Fewer controls' : 'More controls'}</Text></Pressable>
+          {moreControls && <>
           {/* Physics-sim toggle (R4.5) — runs the on-device shotshaper sim in place of the arc. */}
           <View style={styles.simToggleRow}>
             <View style={{ flex: 1, paddingRight: 12 }}>
@@ -277,14 +345,26 @@ export default function FlightShaperScreen() {
             />
           </View>
 
+          {physicsSimOn && <View>
+            <Text style={styles.simInfoText}>{explicitRelease
+              ? `Physical release: ${explicitRelease.speedMps} m/s · ${explicitRelease.spinRpm} rpm · ${explicitRelease.elevationDeg}° elevation · ${explicitRelease.heightM}m high · air ${explicitRelease.densityKgM3} kg/m³`
+              : 'Release speed and spin estimated from disc ratings and effort; elevation 15°, height 1.3m.'}</Text>
+            <Pressable style={styles.resetBtn} accessibilityRole="button" onPress={() => setReleaseDraftSeed(explicitRelease ?? explicitFromShot(resolveBaselineShot({
+              archetype: simArchetype, pdgaSpeed: baseDisc?.speed ?? 7, hyzer: sliders.hyzer, nose: sliders.nose,
+              wind: sliders.wind, crosswind, armSpeed: sliders.armSpeed, spin: sliders.spin, arcView, weightG,
+            })))}><Text style={styles.resetBtnText}>{explicitRelease ? 'Edit physical release' : 'Set physical release'}</Text></Pressable>
+            {!!explicitRelease && <Pressable style={styles.resetBtn} accessibilityRole="button" onPress={() => { setExplicitRelease(null); setReleaseDraftSeed(null); }}><Text style={styles.resetBtnText}>Use estimated release</Text></Pressable>}
+
+          </View>}
+
           {physicsSimOn && (
             <View style={styles.simInfo}>
               <Text style={styles.simInfoText}>
                 <Text style={styles.simInfoBold}>These are two different models.</Text> The physics sim runs a real
-                rigid-body flight model — more accurate to actual physics, but the research data only covers{' '}
+                rigid-body flight model using experimental inputs. Its coefficient data only covers{' '}
                 <Text style={styles.simInfoBold}>4 driver archetypes</Text> (no putters or mids), so a disc is matched to
                 its nearest one. The default arc instead draws each disc&apos;s{' '}
-                <Text style={styles.simInfoBold}>real-world expected flight</Text> from its flight numbers — shaped to
+                <Text style={styles.simInfoBold}>illustrative flight</Text> from its flight numbers — shaped to
                 look right, not simulated — so it covers every disc. Expect the two to disagree.
               </Text>
             </View>
@@ -314,24 +394,16 @@ export default function FlightShaperScreen() {
             </View>
           )}
 
-          {simCaveat && (
-            <View style={styles.caveat}>
-              <Text style={styles.caveatText}>
-                Extrapolating from driver-only data — shotshaper has no putter/midrange model, so slow discs use the fairway-driver archetype.
-              </Text>
-            </View>
-          )}
 
-          <View style={styles.sliderBank}>
-            <SliderCol label="Hyzer" defaultValue={0} formatKey="hyzer" unit="degrees" value={sliders.hyzer} min={-30} max={30} isDefault={sliders.hyzer === 0} onChange={setSlider('hyzer')} onScrollLock={setScrollEnabled} />
+
+            <View style={styles.sliderBank}>
             <SliderCol label="Nose" defaultValue={0} formatKey="nose" unit="pitch" value={sliders.nose} min={-15} max={15} isDefault={sliders.nose === 0} onChange={setSlider('nose')} onScrollLock={setScrollEnabled} />
-            <SliderCol label="Wind" defaultValue={0} formatKey="wind" unit="mph" value={sliders.wind} min={-20} max={20} isDefault={sliders.wind === 0} onChange={setSlider('wind')} onScrollLock={setScrollEnabled} />
+            {!(physicsSimOn && explicitRelease) && <SliderCol label="Spin" defaultValue={100} formatKey="spin" unit="relative" value={sliders.spin} min={50} max={100} isDefault={sliders.spin === 100} onChange={setSlider('spin')} onScrollLock={setScrollEnabled} />}
             {physicsSimOn && (
               <SliderCol label="Cross" defaultValue={0} formatKey="wind" unit="mph" valueText={crosswindLabel(crosswind)} value={crosswind} min={-20} max={20} isDefault={crosswind === 0} onChange={(v) => setCrosswind(Math.round(v))} onScrollLock={setScrollEnabled} />
             )}
-            <SliderCol label="Arm" defaultValue={100} formatKey="armSpeed" unit="power" value={sliders.armSpeed} min={50} max={100} isDefault={sliders.armSpeed === 100} onChange={setSlider('armSpeed')} onScrollLock={setScrollEnabled} />
-            <SliderCol label="Spin" defaultValue={100} formatKey="spin" unit="rpm" value={sliders.spin} min={50} max={100} isDefault={sliders.spin === 100} onChange={setSlider('spin')} onScrollLock={setScrollEnabled} />
-          </View>
+            </View>
+          </>}
         </View>
 
         {/* collapsible reference diagrams — collapsed by default so sliders sit near the arc */}
@@ -346,7 +418,7 @@ export default function FlightShaperScreen() {
           </View>
         )}
 
-        {baseDisc && adjusted && dist != null && (
+        {!physicsSimOn && baseDisc && adjusted && dist != null && (
           <View style={styles.card}>
             <View style={styles.rowBetween}>
               <Text style={[styles.distLabel, { marginBottom: 0 }]}>EST. DISTANCE</Text>
@@ -361,70 +433,67 @@ export default function FlightShaperScreen() {
             <Text style={styles.distCaveat}>Est. distance — this is just an example</Text>
           </View>
         )}
-      </ScrollView>
+      </FlightConditions>
+
+            {releaseDraftSeed && <PhysicalReleaseControls key={JSON.stringify(releaseDraftSeed)} initial={releaseDraftSeed}
+              onApply={(value) => { setExplicitRelease(value); setReleaseDraftSeed(null); }} onCancel={() => setReleaseDraftSeed(null)} />}
 
       {/* ===== disc picker modal (bag list / manual entry) ===== */}
       <Modal visible={pickerOpen} animationType="slide" transparent onRequestClose={() => setPickerOpen(false)}>
         <View style={styles.modalBackdrop}>
-          <View style={styles.modalSheet}>
+          <View style={[styles.modalSheet, { paddingBottom: insets.bottom + 16 }]}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Choose disc</Text>
+              <Text style={styles.modalTitle}>{pickerTarget === 'compare' ? 'Compare disc' : 'Choose disc'}</Text>
               <Pressable onPress={() => setPickerOpen(false)} hitSlop={10}>
                 <Text style={styles.modalClose}>Done</Text>
               </Pressable>
             </View>
 
             <View style={styles.modeTabs}>
-              <Pressable style={[styles.modeTab, mode === 'bag' && styles.modeTabActive]} onPress={() => setMode('bag')}>
-                <Text style={[styles.modeTabText, mode === 'bag' && styles.modeTabTextActive]}>My Bag</Text>
+              <Pressable style={[styles.modeTab, pickerMode === 'bag' && styles.modeTabActive]} onPress={() => setPickerMode('bag')}>
+                <Text style={[styles.modeTabText, pickerMode === 'bag' && styles.modeTabTextActive]}>Owned discs</Text>
               </Pressable>
-              <Pressable style={[styles.modeTab, mode === 'manual' && styles.modeTabActive]} onPress={() => setMode('manual')}>
-                <Text style={[styles.modeTabText, mode === 'manual' && styles.modeTabTextActive]}>Manual</Text>
+              <Pressable style={[styles.modeTab, pickerMode === 'manual' && styles.modeTabActive]} onPress={() => setPickerMode('manual')}>
+                <Text style={[styles.modeTabText, pickerMode === 'manual' && styles.modeTabTextActive]}>Manual</Text>
               </Pressable>
             </View>
 
-            {mode === 'bag' ? (
-              sortedBag.length === 0 ? (
-                <Text style={styles.emptyText}>Bag is empty — use Manual mode.</Text>
-              ) : (
-                <ScrollView style={styles.pickerList}>
-                  {sortedBag.map((d) => {
-                    const s = STAB_META[stab(d)];
-                    const selected = d.id === selectedBagId;
-                    return (
-                      <Pressable
-                        key={d.id}
-                        style={[styles.bagItem, selected && styles.bagItemSelected]}
-                        onPress={() => pickBagDisc(d.id ?? null)}
-                      >
-                        <View style={{ flex: 1, minWidth: 0 }}>
-                          <Text style={styles.bagItemName}>{d.mold}</Text>
-                          <Text style={styles.bagItemMfr}>{d.mfr}</Text>
-                        </View>
-                        <View style={[styles.badge, { backgroundColor: s.color }]}>
-                          <Text style={styles.badgeText}>{s.short}</Text>
-                        </View>
-                        <Text style={styles.bagItemNums}>
-                          {d.speed} / {d.glide} / {d.turn} / {d.fade}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
-              )
+            {pickerMode === 'bag' ? (
+              <View style={{ flexShrink: 1 }}>
+                <SegmentedControl wrapLabels value={pickerScope} onChange={setPickerScope} accessibilityLabel="Disc picker scope" options={[{ key: 'bag', label: 'Bag' }, { key: 'all', label: 'All discs' }]} />
+                <TextInput style={[styles.input, { marginVertical: 10 }]} value={pickerSearch} onChangeText={setPickerSearch} placeholder="Search owned discs" placeholderTextColor={colors.muted} accessibilityLabel="Search owned discs" />
+                <FlatList
+                  style={styles.pickerList} data={pickerRows} keyExtractor={(d) => String(d.id)} keyboardShouldPersistTaps="handled"
+                  ListEmptyComponent={<Text style={styles.emptyText}>{pickerScope === 'bag' ? 'No matches in your bag. Try All discs or Manual.' : 'No matches. Type different words or use Manual.'}</Text>}
+                  renderItem={({ item: d }) => {
+                    const selected = d.id === (pickerTarget === 'primary' ? selectedBagId : compareId);
+                    return <Pressable style={[styles.bagItem, selected && styles.bagItemSelected]} onPress={() => pickBagDisc(d.id ?? null)} accessibilityRole="button" accessibilityLabel={`Choose ${d.mold} by ${d.mfr}`}>
+                      <View style={{ flex: 1, minWidth: 0 }}><Text style={styles.bagItemName}>{d.mold}</Text><Text style={styles.bagItemMfr}>{[d.mfr, d.plastic, d.weight].filter(Boolean).join(' · ')}</Text></View>
+                      <Text style={styles.bagItemNums}>{d.speed} / {d.glide} / {d.turn} / {d.fade}</Text>
+                    </Pressable>;
+                  }}
+                />
+              </View>
             ) : (
               <View style={styles.fnGrid}>
-                <ManualField label="Speed" value={manual.speed ?? 7} onChangeText={(v) => setManual((m) => ({ ...m, speed: v }))} />
-                <ManualField label="Glide" value={manual.glide ?? 5} onChangeText={(v) => setManual((m) => ({ ...m, glide: v }))} />
-                <ManualField label="Turn" value={manual.turn} onChangeText={(v) => setManual((m) => ({ ...m, turn: v }))} />
-                <ManualField label="Fade" value={manual.fade} onChangeText={(v) => setManual((m) => ({ ...m, fade: v }))} />
+                <ManualField label="Speed" value={pickerManual.speed ?? 7} onChangeText={(v) => setPickerManual('speed', v)} />
+                <ManualField label="Glide" value={pickerManual.glide ?? 5} onChangeText={(v) => setPickerManual('glide', v)} />
+                <ManualField label="Turn" value={pickerManual.turn} onChangeText={(v) => setPickerManual('turn', v)} />
+                <ManualField label="Fade" value={pickerManual.fade} onChangeText={(v) => setPickerManual('fade', v)} />
               </View>
             )}
           </View>
         </View>
       </Modal>
-    </View>
+    </FlightScreenBody>
   );
+}
+
+function FlightScreenBody({ compact, scrollEnabled, children }: { compact: boolean; scrollEnabled: boolean; children: React.ReactNode }) {
+  return compact ? <ScrollView style={styles.container} scrollEnabled={scrollEnabled}>{children}</ScrollView> : <View style={styles.container}>{children}</View>;
+}
+function FlightConditions({ compact, scrollEnabled, children }: { compact: boolean; scrollEnabled: boolean; children: React.ReactNode }) {
+  return compact ? <View style={styles.scrollContent}>{children}</View> : <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent} scrollEnabled={scrollEnabled}>{children}</ScrollView>;
 }
 
 function ManualField({ label, value, onChangeText }: { label: string; value: number; onChangeText: (v: number) => void }) {
@@ -546,7 +615,8 @@ const styles = StyleSheet.create({
   sectionLabel: { fontSize: 11, fontWeight: '700', letterSpacing: 1.5, color: colors.muted, marginBottom: 14, textTransform: 'uppercase' },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 },
   emptyText: { color: colors.muted, fontSize: 13, paddingVertical: 4, textAlign: 'center' },
-  resetBtn: { borderWidth: 1, borderColor: colors.border, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 6 },
+  compareActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  resetBtn: { minHeight: 48, justifyContent: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 6 },
   resetBtnText: { color: colors.muted, fontSize: 12, fontWeight: '600' },
   // Physics-sim controls (R4.5).
   simToggleRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 4, marginBottom: 10 },

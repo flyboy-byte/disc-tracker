@@ -17,15 +17,19 @@ const SECTIONS: Section[] = [
   {
     title: 'Bag',
     body: [
-      'Add discs manually, or download the optional Try Discs catalog in Settings (or import your own file) to search a full disc library and autofill flight numbers. Assign a color, sort or filter by stability/type, and check discs into "Today\'s Bag" for the set you\'re actually carrying.',
-      'Share your bag as one image from the Bag screen\'s share icon — it renders your Today\'s Bag as a clean card and hands it to the Android share sheet. Bags past 12 discs automatically switch to a compact grid layout so a big bag still shares as one reasonably-shaped image.',
+      'Tap Add disc, search or type a mold, choose an optional color, and add it to your bag or collection. More details holds plastic, weight, flight numbers, notes and other optional fields. Save & add another keeps the sheet open for the next disc.',
+      'Bag shows what you are carrying; All discs includes your whole collection. Tap In bag to change membership, or tap a disc to edit it and view its flight. Removing a disc from the bag keeps it in your collection and offers Undo.',
+      'Filters and sort sit beside search. The menu holds Field view, Select discs, CSV import/export and Share bag report. The report shares your bag as one image; large bags use a compact grid.',
+      'Autofill uses an optional catalog downloaded or imported in Settings. Manual entry works without one; default flight numbers are shown for you to edit.',
+
     ],
   },
   {
     title: 'Flight Shaper',
     body: [
-      'Pick a disc, then adjust hyzer, nose angle, wind, arm power, and spin with the sliders — the arc redraws live, with an estimated distance and a "ghost" arc for comparison.',
-      'Toggle "Physics sim" for a real rigid-body flight simulation (driver-class discs only) running entirely on your phone — no server, no signal needed.',
+      'Search your bag or collection, or enter flight numbers manually. Hyzer, wind and arm effort are the main controls; More controls holds nose angle, relative spin and the physics options. The default view shows an illustrative flight with estimated distance and a dotted neutral-release reference.',
+      'Tap Play or drag the playback bar to explore a flight. Compare another disc on the same scale. The default arc uses flight progress rather than measured time.',
+      '3D simulation preview runs a rigid-body model entirely on your phone. Switch between Top, Side and 3D, drag to orbit, pinch to zoom, or open full screen. Simulation comparison uses the same release for both discs. In More controls, Set physical release lets you enter speed, rpm, elevation, height and manual air density; Apply changes the throw, and Use estimated release returns to effort-based inputs. Its four driver archetypes approximate other molds, especially putters and mids; treat the results as experimental.',
     ],
   },
   {

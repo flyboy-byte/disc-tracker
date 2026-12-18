@@ -3,7 +3,7 @@
 // hence the disabled placeholder below.
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import Constants from 'expo-constants';
 import { Directory, File, Paths } from 'expo-file-system';
 import { StorageAccessFramework } from 'expo-file-system/legacy';
@@ -66,6 +66,21 @@ const SHOTSHAPER_URL = 'https://github.com/kegiljarhus/shotshaper';
 
 export default function SettingsScreen() {
   const toast = useToast();
+  const { section } = useLocalSearchParams<{ section?: string }>();
+  const scrollRef = useRef<ScrollView>(null);
+  const catalogY = useRef<number | null>(null);
+  const catalogJumpPending = useRef(false);
+  const jumpToCatalog = useCallback(() => {
+    if (!catalogJumpPending.current || catalogY.current == null) return;
+    scrollRef.current?.scrollTo({ y: catalogY.current, animated: false });
+    catalogJumpPending.current = false;
+    router.setParams({ section: undefined });
+  }, []);
+  useFocusEffect(useCallback(() => {
+    catalogJumpPending.current = section === 'catalog';
+    const frame = requestAnimationFrame(jumpToCatalog);
+    return () => cancelAnimationFrame(frame);
+  }, [section, jumpToCatalog]));
   const [loading, setLoading] = useState(true);
   const [discs, setDiscs] = useState<Disc[]>([]);
   const [arcView, setArcView] = useState<ArcView>('RHBH');
@@ -365,7 +380,7 @@ export default function SettingsScreen() {
   const version = Constants.expoConfig?.version ?? '0.1.0';
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView ref={scrollRef} style={styles.container} contentContainerStyle={styles.content}>
       <Text style={styles.title}>Settings</Text>
 
       {/* Default throw view */}
@@ -561,7 +576,7 @@ export default function SettingsScreen() {
           source is an explicit, user-initiated switch/download/import, never automatic. Whichever
           source isn't active stays cached on disk (if it's ever been fetched) so switching back
           doesn't require re-downloading. */}
-      <View style={styles.section}>
+      <View style={styles.section} onLayout={(event) => { catalogY.current = event.nativeEvent.layout.y; jumpToCatalog(); }}>
         <Text style={styles.sectionLabel}>Disc catalog</Text>
         <Text style={styles.sectionHint}>{getCatalog().length === 0 ? 'No catalog loaded — download Try Discs or import your own to search and autofill discs.' : `${getCatalog().length} discs in the active catalog.`} Switch sources anytime — nothing downloads until you ask.</Text>
 

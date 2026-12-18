@@ -12,8 +12,13 @@ Current work is on `dev`, tested through beta pre-releases (first: `v0.29.0-beta
 `v0.28.1` is fixed there, not in any official release. R6 (Play Store) is still hard-paused.
 
 **Future work lives on the `dev` branch.** Direction: slim the app down and make it easier to use
-(`app/plan/docs/slim-scope.md`). The disc scanner idea was dropped 2026-12-15. `main` stays releasable. **Beta tags:** F-Droid reads the latest tags from any branch, so a tagged commit
+(`app/plan/docs/slim-scope.md`). Flight playback, 3D simulation preview and separately evaluated model
+improvements live in `app/plan/docs/flight-visualizer-scope.md` (2026-12-17: playback, native GPU preview and explicit release inputs implemented; device/release gates pending; no beta).
+The disc scanner idea was dropped 2026-12-15. `main` stays releasable. **Beta tags:** F-Droid reads the latest tags from any branch, so a tagged commit
 must keep the committed version at the current official one (`app/plan/docs/disc-scanner-scope.md`, "Test builds").
+
+**Paused by Logan (2026-12-17):** documentation/scope only, no further implementation or beta. Resume from
+[`app/plan/docs/dev-checkpoint-2026-12-17.md`](app/plan/docs/dev-checkpoint-2026-12-17.md); it inventories all local changes and parked scopes.
 
 ## Where the real state lives (read these, not your memory of past sessions)
 
@@ -88,7 +93,7 @@ node static/physics.fixture.test.js        # parity vs. fixtures/flight-arc-vect
 npm install && npx playwright install chromium     # one-time, Playwright setup
 npm run test:ui                            # Playwright; starts app.py itself — venv must be active
 npx playwright test tests/ui-smoke.spec.js -g "name"   # one Playwright test
-./deploy.sh                                # push, SSH to VPS, pull, syntax-check, restart systemd
+./deploy.sh                                # from main: push, stage in /opt, restart system service; --dry-run previews rsync
 ```
 
 Playwright runs create a throwaway user each time; they never touch real bag data.
@@ -131,6 +136,9 @@ against the allowlist in `app/scripts/check-manifest-permissions.js`), `website-
 
 - **Backend** `app.py` — Flask, SQLite at `data/disc_tracker.db` (gitignored, with the secret
   key), port 5757, `threaded=True` so a slow third-party image lookup can't block other users.
+  On the VPS, `/opt/disc_tracker/data` links to `/var/lib/disc_tracker/data`; the system
+  `disc_tracker.service` runs as `disc`. Deploy from `main` with `./deploy.sh` (or preview the
+  remote rsync with `./deploy.sh --dry-run`).
   CSRF token on every POST. `/api/data` GET/POST is full export / full replace of a user's data —
   everything (including the `in_bag` flag) syncs through it.
 - **Frontend** — Jinja templates (`index.html` bag view, `flightshape.html`,

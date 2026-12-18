@@ -28,6 +28,7 @@ interface Props<T extends string> {
   // Per-option testID prefix, so existing testIDs like `bag-scope-today` survive migration.
   testIDPrefix?: string;
   accessibilityLabel?: string;
+  wrapLabels?: boolean;
 }
 
 export default function SegmentedControl<T extends string>({
@@ -37,6 +38,7 @@ export default function SegmentedControl<T extends string>({
   style,
   testIDPrefix,
   accessibilityLabel,
+  wrapLabels = false,
 }: Props<T>) {
   return (
     <View style={[styles.container, style]} accessibilityRole="radiogroup" accessibilityLabel={accessibilityLabel}>
@@ -46,13 +48,13 @@ export default function SegmentedControl<T extends string>({
           <Pressable
             key={opt.key}
             testID={testIDPrefix ? `${testIDPrefix}-${opt.key}` : undefined}
-            style={[styles.segment, selected && styles.segmentSelected]}
+            style={[styles.segment, wrapLabels && { minHeight: 48 }, selected && styles.segmentSelected]}
             onPress={() => onChange(opt.key)}
             accessibilityRole="radio"
             accessibilityState={{ selected }}
             accessibilityLabel={opt.label}
           >
-            <Text style={[styles.text, selected && styles.textSelected]} numberOfLines={1}>
+            <Text style={[styles.text, selected && styles.textSelected]} numberOfLines={wrapLabels ? undefined : 1}>
               {opt.label}
             </Text>
           </Pressable>

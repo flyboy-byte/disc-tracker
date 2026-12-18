@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { FlatList } from 'react-native-gesture-handler';
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import ArcDetailModal from '../../src/components/ArcDetailModal';
 import BagReportModal from '../../src/components/BagReportModal';
 import CsvExportModal from '../../src/components/CsvExportModal';
@@ -109,6 +109,11 @@ export default function BagScreen() {
   const [showFilters, setShowFilters] = useState(false);
 
   const [formOpen, setFormOpen] = useState(false);
+  const resumeForm = useRef(false);
+  const flightFromForm = useRef(false);
+  const bagWrites = useRef(new Set<number>());
+  const revealDisc = useRef<number | null>(null);
+  const listRef = useRef<FlatList<Disc>>(null);
   const [formIsNew, setFormIsNew] = useState(true);
   const [formInitial, setFormInitial] = useState<Disc>(blankDisc());
   // Bumped on every openAdd/openEdit/library-pick so DiscFormModal's `key` always
@@ -154,6 +159,7 @@ export default function BagScreen() {
         const [d, meta, custom] = await Promise.all([getDiscs(userId), getMeta(userId), getCustomDiscs(userId)]);
         setDiscs(d);
         setCustomDiscs(custom);
+        if (resumeForm.current) { resumeForm.current = false; setFormOpen(true); }
         setArcView((meta.arcView as ArcView) || 'RHBH');
         setMsRefEnabled(meta.msRefEnabled);
         setFieldShowAll(meta.fieldShowAll);
@@ -229,7 +235,21 @@ export default function BagScreen() {
   // Any change to what's shown resets to the first page (a stale page index would show nothing).
   useEffect(() => {
     setPage(0);
+    listRef.current?.scrollToOffset({ offset: 0, animated: false });
   }, [stabFilter, typeFilter, search, sortMode, bagScope]);
+
+  useEffect(() => {
+    const id = revealDisc.current;
+    if (id == null) return;
+    const index = filteredSorted.findIndex((d) => d.id === id);
+    if (index < 0) return;
+    revealDisc.current = null;
+    setPage(Math.floor(index / PAGE_SIZE));
+    const frame = requestAnimationFrame(() => {
+      listRef.current?.scrollToIndex({ index: index % PAGE_SIZE, animated: false, viewPosition: 0 });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [filteredSorted]);
 
   // Reordering (⤒/↑/↓ arrows on each card) replaces drag-reorder — on-device drag was unreliable
   // (long-press latency + cards visually stacking). Only makes sense on the full, unfiltered,
@@ -287,7 +307,7 @@ export default function BagScreen() {
 
   const openAdd = () => {
     setFormIsNew(true);
-    setFormInitial(blankDisc());
+    setFormInitial({ ...blankDisc(), inBag: bagScope === 'today', thr: arcView });
     setFormSession((n) => n + 1);
     setFormOpen(true);
   };
@@ -300,22 +320,26 @@ export default function BagScreen() {
     setFormOpen(true);
   }, []);
 
-  const handleSave = async (saved: Disc) => {
-    if (userId == null) return;
+  const handleSave = async (saved: Disc, keepOpen: boolean) => {
+    if (userId == null) throw new Error('Bag is not ready');
     if (formIsNew) {
       const nextId = (discs.reduce((max, d) => Math.max(max, d.id ?? 0), 0) || 100) + 1;
-      const added = { ...saved, id: saved.id ?? nextId };
-      setDiscs([...discs, added]);
-      setFormOpen(false);
-      toast(`${saved.mold} added`);
-      await insertDisc(userId, added); // single INSERT, not a full-table rewrite
+      const added = { ...saved, id: nextId, inBag: !!saved.inBag };
+      await insertDisc(userId, added);
+      revealDisc.current = added.id;
+      setDiscs((prev) => [...prev, added]);
+      // Reveal successful additions even when the old search or filters hid the new disc.
+      clearFilters();
+      setPage(0);
+      setBagScope(added.inBag ? 'today' : 'collection');
+      setViewMode('list');
+      if (!keepOpen) { setFormOpen(false); toast(`${saved.mold} added`); }
     } else {
-      // Preserve inBag — the edit form doesn't own it, and updateDisc leaves the column untouched.
       const updated = { ...saved, inBag: discs.find((d) => d.id === saved.id)?.inBag ?? saved.inBag };
-      setDiscs(discs.map((d) => (d.id === saved.id ? updated : d)));
+      await updateDisc(userId, updated);
+      setDiscs((prev) => prev.map((d) => d.id === saved.id ? { ...updated, inBag: d.inBag } : d));
       setFormOpen(false);
       toast(`${saved.mold} updated`);
-      await updateDisc(userId, updated); // single UPDATE of editable fields
     }
   };
 
@@ -357,6 +381,7 @@ export default function BagScreen() {
       thr: 'RHBH',
       notes: '',
       color: '',
+      inBag: bagScope === 'today',
     });
     setFormSession((n) => n + 1);
     setFormOpen(true);
@@ -367,11 +392,28 @@ export default function BagScreen() {
   // + stale-safe (functional setDiscs), which lets DiscCard's React.memo hold during scroll.
   const toggleBag = useCallback(
     async (id: number, nextInBag: boolean) => {
-      if (userId == null) return;
-      setDiscs((prev) => prev.map((d) => (d.id === id ? { ...d, inBag: nextInBag } : d)));
-      await setDiscInBag(userId, id, nextInBag); // single UPDATE
+      if (userId == null || bagWrites.current.has(id)) return;
+      bagWrites.current.add(id);
+      try {
+        await setDiscInBag(userId, id, nextInBag);
+        setDiscs((prev) => prev.map((d) => d.id === id ? { ...d, inBag: nextInBag } : d));
+        if (!nextInBag) {
+          toast('Removed from bag', { label: 'Undo', onPress: () => {
+            if (bagWrites.current.has(id)) return;
+            bagWrites.current.add(id);
+            setDiscInBag(userId, id, true).then(() => {
+              setDiscs((prev) => prev.map((d) => d.id === id ? { ...d, inBag: true } : d));
+            }).catch(() => toast('Could not restore bag membership. Try again.'))
+              .finally(() => bagWrites.current.delete(id));
+          } });
+        }
+      } catch {
+        toast('Could not change bag membership. Try again.');
+      } finally {
+        bagWrites.current.delete(id);
+      }
     },
-    [userId]
+    [userId, toast]
   );
 
   // Multiselect (long-press a card to enter). Bulk-delete lives here — the discoverable answer to
@@ -425,16 +467,14 @@ export default function BagScreen() {
   };
 
   // Stable renderItem — all handlers stable, so memoized DiscCards only re-render when their own
-  // disc, the arcView, a handler identity, or their selection state actually changes.
+  // disc, a handler identity, or their selection state actually changes.
   const firstId = reorderable ? discs[0]?.id : undefined;
   const lastId = reorderable ? discs[discs.length - 1]?.id : undefined;
   const renderCard = useCallback(
     ({ item }: { item: Disc }) => (
       <DiscCard
         disc={item}
-        arcView={arcView}
         onPress={onCardPress}
-        onPressArc={setDetailDisc}
         onToggleBag={toggleBag}
         onLongPress={startDiscSelection}
         selecting={selectingDiscs}
@@ -446,7 +486,7 @@ export default function BagScreen() {
         canMoveDown={reorderable && item.id !== lastId}
       />
     ),
-    [arcView, onCardPress, toggleBag, startDiscSelection, selectingDiscs, selectedDiscs, reorderable, moveToTop, moveUp, moveDown, firstId, lastId]
+    [onCardPress, toggleBag, startDiscSelection, selectingDiscs, selectedDiscs, reorderable, moveToTop, moveUp, moveDown, firstId, lastId]
   );
 
   const clearBag = () => {
@@ -502,6 +542,7 @@ export default function BagScreen() {
             {bagCount > 0 ? ` · ${bagCount} in bag` : ''}
           </Text>
         </View>
+        <GradientButton testID="bag-add-disc" style={styles.addBtn} textStyle={styles.addBtnText} onPress={openAdd} label="+ Add disc" accessibilityLabel="Add a disc" />
         {/* UX_AUDIT.md B1: the actions row was one primary + up to five ghost buttons wrapping
             onto a second line. Everything except "+ Add disc" (and Field view, which is a view
             mode, not an action) moves in here. */}
@@ -550,60 +591,32 @@ export default function BagScreen() {
       <SegmentedControl
         style={styles.scopeSegment}
         testIDPrefix="bag-scope"
+        wrapLabels
         accessibilityLabel="Bag scope"
         value={bagScope}
         onChange={changeScope}
         options={[
-          { key: 'today' as const, label: `Today's Bag${bagCount > 0 ? ` (${bagCount})` : ''}` },
-          { key: 'collection' as const, label: `Collection (${discs.length})` },
+          { key: 'today' as const, label: `Bag (${bagCount})` },
+          { key: 'collection' as const, label: `All discs (${discs.length})` },
         ]}
       />
 
-      <TextInput
-        testID="bag-search"
-        style={styles.search}
-        value={search}
-        onChangeText={setSearch}
-        placeholder="Search…"
-        placeholderTextColor={colors.muted}
-      />
-
-      {/* Filters expander — collapsed by default so the screen opens on search + cards.
-          Field view sits beside it (UX_AUDIT.md B1): it switches how the same discs are drawn,
-          which belongs with the view controls, not with Import/Export/Share. */}
-      <View style={styles.filterRow}>
-      <Pressable
-        style={styles.filterToggle}
-        onPress={() => setShowFilters((v) => !v)}
-        hitSlop={5}
-        accessibilityRole="button"
-        accessibilityState={{ expanded: showFilters }}
-        accessibilityLabel="Filters, sort and arc view"
-      >
-        <Text style={styles.filterToggleText}>Filters &amp; sort</Text>
-        {activeFilterCount > 0 && (
-          <View style={styles.filterBadge}>
-            <Text style={styles.filterBadgeText}>{activeFilterCount}</Text>
-          </View>
-        )}
-        <View style={{ flex: 1 }} />
-        <Icon name={showFilters ? 'chevron-up' : 'chevron-down'} color={colors.muted} size={18} />
-      </Pressable>
-      {bagScope === 'today' && (
-        <Pressable
-          style={[styles.fieldViewBtn, viewMode === 'field' && styles.fieldViewBtnActive]}
-          onPress={() => setViewMode((m) => (m === 'field' ? 'list' : 'field'))}
-          hitSlop={6}
-          accessibilityRole="button"
-          accessibilityState={{ selected: viewMode === 'field' }}
-          accessibilityLabel={viewMode === 'field' ? 'Switch to card list' : 'Switch to field view'}
-        >
-          <Text style={[styles.fieldViewText, viewMode === 'field' && styles.fieldViewTextActive]}>
-            {viewMode === 'field' ? 'Bag view' : 'Field view'}
-          </Text>
+      <View style={styles.searchRow}>
+        <TextInput
+          testID="bag-search"
+          style={[styles.search, { flex: 1 }]}
+          value={search}
+          onChangeText={setSearch}
+          placeholder={bagScope === 'today' ? 'Search bag' : 'Search all discs'}
+          accessibilityLabel={bagScope === 'today' ? 'Search bag' : 'Search all discs'}
+          placeholderTextColor={colors.muted}
+        />
+        <Pressable style={styles.filterToggle} onPress={() => setShowFilters((v) => !v)} accessibilityRole="button" accessibilityState={{ expanded: showFilters }} accessibilityLabel="Filters and sort">
+          <Text style={styles.filterToggleText}>Filters{activeFilterCount ? ` (${activeFilterCount})` : ''}</Text>
+          <Icon name={showFilters ? 'chevron-up' : 'chevron-down'} color={colors.muted} size={18} />
         </Pressable>
-      )}
       </View>
+      {filtersActive && <Pressable style={styles.clearSearch} onPress={clearFilters} accessibilityRole="button"><Text style={styles.ghostBtnText}>Clear search & filters</Text></Pressable>}
       {showFilters && (
         <View style={styles.filterPanel}>
           <Text style={styles.filterGroupLabel}>STABILITY</Text>
@@ -642,9 +655,6 @@ export default function BagScreen() {
         </View>
       )}
 
-      <View style={styles.actionsRow}>
-        <GradientButton testID="bag-add-disc" style={styles.addBtn} textStyle={styles.addBtnText} onPress={openAdd} label="+ Add disc" accessibilityLabel="Add a disc" />
-      </View>
       {bagScope === 'collection' && sortMode === 'custom' && (
         <Text style={styles.dragHint}>
           {reorderable ? 'use the arrow buttons on a card to reorder' : 'clear search/filters to reorder'}
@@ -676,13 +686,13 @@ export default function BagScreen() {
               <EmptyStateIcon name="bag" />
               <Text style={styles.emptyTitle}>Today&apos;s bag is empty</Text>
               <Text style={styles.emptyBody}>
-                Open the Collection and tap the bag icon on a disc to add it to today&apos;s bag.
+                Choose from All discs and tap In bag. Removing a disc from your bag keeps it in your collection.
               </Text>
               <GradientButton
                 style={styles.addBtn}
                 textStyle={styles.addBtnText}
                 onPress={() => changeScope('collection')}
-                label="Open Collection"
+                label="Choose from all discs"
                 accessibilityLabel="Open the collection"
               />
             </>
@@ -722,6 +732,8 @@ export default function BagScreen() {
         </ScrollView>
       ) : (
         <FlatList
+          ref={listRef}
+          onScrollToIndexFailed={({ index, averageItemLength }) => listRef.current?.scrollToOffset({ offset: index * averageItemLength, animated: false })}
           data={pageItems}
           keyExtractor={(d) => String(d.id)}
           contentContainerStyle={styles.listContent}
@@ -770,6 +782,12 @@ export default function BagScreen() {
         initial={formInitial}
         onCancel={() => setFormOpen(false)}
         onSave={handleSave}
+        onSetupCatalog={() => {
+          resumeForm.current = true;
+          setFormOpen(false);
+          router.push({ pathname: '/(tabs)/settings', params: { section: 'catalog' } });
+        }}
+        onViewFlight={(d) => { flightFromForm.current = true; setFormOpen(false); setDetailDisc(d); }}
         onDelete={handleDelete}
         customDiscs={customDiscs}
         onAddCustom={handleAddCustom}
@@ -778,11 +796,12 @@ export default function BagScreen() {
         disc={detailDisc}
         arcView={arcView}
         msRefEnabled={msRefEnabled}
-        onClose={() => setDetailDisc(null)}
+        onClose={() => { setDetailDisc(null); if (flightFromForm.current) { flightFromForm.current = false; setFormOpen(true); } }}
         onEdit={() => {
           const d = detailDisc;
           setDetailDisc(null);
-          if (d) openEdit(d);
+          if (flightFromForm.current) { flightFromForm.current = false; setFormOpen(true); }
+          else if (d) openEdit(d);
         }}
       />
       <DiscLibraryModal
@@ -805,6 +824,8 @@ export default function BagScreen() {
           <Pressable style={StyleSheet.absoluteFill} onPress={() => setOverflowOpen(false)} accessibilityRole="button" accessibilityLabel="Close" />
           <View style={styles.sheet}>
             <Text style={styles.sheetTitle}>Bag actions</Text>
+            {bagScope === 'today' && <SheetRow label={viewMode === 'field' ? 'List view' : 'Field view'} onPress={() => { setOverflowOpen(false); setViewMode((v) => v === 'field' ? 'list' : 'field'); }} />}
+            <SheetRow label="Select discs" onPress={() => { setOverflowOpen(false); setSelectedDiscs([]); }} />
             <SheetRow testID="bag-import" label="Import CSV" onPress={() => { setOverflowOpen(false); setImportOpen(true); }} />
             <SheetRow testID="bag-export" label="Export CSV" onPress={() => { setOverflowOpen(false); setExportOpen(true); }} />
             <SheetRow testID="bag-share-report" label="Share bag report" onPress={() => { setOverflowOpen(false); setReportOpen(true); }} />
@@ -843,7 +864,7 @@ function SheetRow({ label, onPress, danger, testID }: { label: string; onPress: 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.bg, paddingTop: 56, paddingHorizontal: 14 },
   center: { flex: 1, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' },
-  header: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, marginBottom: 10 },
+  header: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 10 },
   headerText: { flex: 1 },
   overflowBtn: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: tints.accentTint },
   selBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 10, paddingVertical: 8, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: colors.accent, backgroundColor: colors.cardHover },
@@ -865,9 +886,12 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     paddingHorizontal: 10,
     paddingVertical: 8,
+    minHeight: 48,
     color: colors.text,
     marginBottom: 8,
   },
+  searchRow: { flexDirection: 'row', gap: 8, alignItems: 'stretch' },
+  clearSearch: { minHeight: 48, justifyContent: 'center', marginBottom: 4 },
   // Filters expander
   filterRow: { flexDirection: 'row', alignItems: 'stretch', gap: 8 },
   fieldViewBtn: { justifyContent: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: 8, paddingHorizontal: 12, marginBottom: 8 },
@@ -875,7 +899,7 @@ const styles = StyleSheet.create({
   fieldViewText: { color: colors.muted, fontSize: 13, fontWeight: '600' },
   fieldViewTextActive: { color: colors.accent },
   filterToggle: {
-    flex: 1,
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -901,7 +925,7 @@ const styles = StyleSheet.create({
   sheetRowDanger: { color: colors.danger },
   sheetDivider: { height: 1, backgroundColor: colors.border, marginVertical: 6 },
   actionsRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginVertical: 8 },
-  addBtn: { backgroundColor: colors.accent, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 8 },
+  addBtn: { backgroundColor: colors.accent, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 8 },
   addBtnText: { color: '#fff', fontWeight: '700' },
   ghostBtn: { borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8 },
   ghostBtnText: { color: colors.muted, fontWeight: '600', fontSize: 13 },

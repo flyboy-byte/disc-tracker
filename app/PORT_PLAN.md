@@ -17,7 +17,18 @@
 
 ---
 
-## ⚡ CURRENT STATUS — R7 done: merged into official F-Droid 2026-11-25
+## ⚡ CURRENT STATUS — PAUSED by Logan, no beta (2026-12-17)
+
+Documentation-only pause. See [the complete checkpoint](plan/docs/dev-checkpoint-2026-12-17.md) for changed files,
+verification, parked scopes and the literal resume point. Do not continue implementation until Logan resumes.
+
+Ease-of-use changes and native GPU flight visualization are implemented on `dev`; E1 explicit physical release
+inputs are available beside the unchanged baseline mapping. Scope and verification live in
+[`slim-scope.md`](plan/docs/slim-scope.md) and [`flight-visualizer-scope.md`](plan/docs/flight-visualizer-scope.md).
+No new tag, beta or official release. Device performance and F-Droid source/reproducibility gates remain open.
+The scanner was dropped on 2026-12-15. The status blocks below are history.
+
+### R7 merged into official F-Droid 2026-11-25
 
 **2026-11-26:** no official update planned. Work is on branch `dev`: `v0.29.0-beta.1` published (prompt fix), disc
 scanner scoped in `plan/docs/disc-scanner-scope.md`.
@@ -1000,6 +1011,10 @@ single-user bag.
 ---
 
 ## Physics V2 (Parallel Track — Not Blocking v1)
+
+**Implementation update, 2026-12-17:** Logan requested 3D/flight visualization and physics preparation. See
+[`plan/docs/flight-visualizer-scope.md`](plan/docs/flight-visualizer-scope.md) for native GPU rendering, trajectory adapters, explicit-release controls and their verification record.
+Rendering and release inputs improved independently; the reference solver is unchanged and the default-switch conditions below still apply.
 
 Build `physicsV2.ts` alongside the port, but do not switch the Flight Shape screen to
 V2 until: (1) `simulateFlight()` passes all Phase 0C arc shape fixtures, (2) at least 10
